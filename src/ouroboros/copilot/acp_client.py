@@ -60,8 +60,8 @@ def _failure(
     return AcpClientError(message, error_type=error_type, code=code)
 
 
-class CopilotAcpClient:
-    """Own a Copilot child and stream protocol frames without buffering a turn."""
+class StdioAcpClient:
+    """Own an ACP child and stream protocol frames without buffering a turn."""
 
     def __init__(
         self,
@@ -94,7 +94,7 @@ class CopilotAcpClient:
         self._stderr_task: asyncio.Task[None] | None = None
         self._closed = False
 
-    async def __aenter__(self) -> CopilotAcpClient:
+    async def __aenter__(self) -> StdioAcpClient:
         spawn = asyncio.create_task(
             asyncio.create_subprocess_exec(
                 *self.command,
@@ -273,6 +273,14 @@ class CopilotAcpClient:
         self.session_id = session_id
         return result
 
+    async def set_mode(self, mode_id: str) -> None:
+        """Set a native ACP mode on a fresh session before submitting work."""
+        if not self.session_id or self.prompt_sent:
+            raise _failure("Mode selection needs a fresh session", "invalid_request")
+        await self._startup_request(
+            "session/set_mode", {"sessionId": self.session_id, "modeId": mode_id}
+        )
+
     async def prompt(self, text: str) -> AsyncIterator[dict[str, Any]]:
         if not self.session_id or self.prompt_sent:
             raise _failure("ACP requires a fresh initialized session", "invalid_request")
@@ -317,24 +325,32 @@ class CopilotAcpClient:
             try:
                 await asyncio.wait_for(process.wait(), self.shutdown_timeout)
             except TimeoutError:
-                await terminate_runtime_process(
-                    process,
-                    shutdown_timeout=self.shutdown_timeout,
-                    terminate_process_group=pgid is not None,
-                    process_group_id=pgid,
-                )
+                if pgid is not None:
+                    await terminate_runtime_process(
+                        process,
+                        shutdown_timeout=self.shutdown_timeout,
+                        terminate_process_group=True,
+                        process_group_id=pgid,
+                    )
         finally:
             # Also reap companion shells if the server exited before its children.
-            await terminate_runtime_process(
-                process,
-                shutdown_timeout=0.2,
-                terminate_process_group=pgid is not None,
-                process_group_id=pgid,
-            )
+            if pgid is not None:
+                await terminate_runtime_process(
+                    process,
+                    shutdown_timeout=0.2,
+                    terminate_process_group=True,
+                    process_group_id=pgid,
+                )
+            elif process.returncode is None:
+                with contextlib.suppress(ProcessLookupError):
+                    process.kill()
+                await process.wait()
             if self._stderr_task is not None:
                 self._stderr_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await self._stderr_task
 
 
-__all__ = ["AcpClientError", "CopilotAcpClient"]
+CopilotAcpClient = StdioAcpClient
+
+__all__ = ["AcpClientError", "CopilotAcpClient", "StdioAcpClient"]

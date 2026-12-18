@@ -525,6 +525,7 @@ VALID_RUNTIME_BACKENDS = frozenset(
         "omp_cli",
         "gjc",
         "gjc_cli",
+        "devin",
         "antigravity",
         "agy",
         "grok",
@@ -707,6 +708,7 @@ class OrchestratorConfig(BaseModel, frozen=True):
         "pi",
         "omp",
         "gjc",
+        "devin",
         "antigravity",
         "grok",
         "zcode",
@@ -754,6 +756,7 @@ class OrchestratorConfig(BaseModel, frozen=True):
     pi_cli_path: str | None = None
     omp_cli_path: str | None = None
     gjc_cli_path: str | None = None
+    devin_cli_path: str | None = None
     antigravity_cli_path: str | None = None
     grok_cli_path: str | None = None
     ourocode_cli_path: str | None = None
@@ -790,6 +793,7 @@ class OrchestratorConfig(BaseModel, frozen=True):
         "pi_cli_path",
         "omp_cli_path",
         "gjc_cli_path",
+        "devin_cli_path",
         "antigravity_cli_path",
         "grok_cli_path",
         "ourocode_cli_path",

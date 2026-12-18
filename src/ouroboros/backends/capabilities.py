@@ -644,6 +644,17 @@ _CAPABILITIES: tuple[BackendCapability, ...] = (
         skill_execution_capabilities=_GENERIC_SKILL_EXECUTION_CAPABILITIES,
     ),
     BackendCapability(
+        name="devin",
+        aliases=(),
+        supports_runtime=True,
+        supports_llm=False,
+        supports_interview_driver=False,
+        switchable_runtime=True,
+        cli_name="devin",
+        cli_config_key="devin_cli_path",
+        supports_tool_envelope=False,
+    ),
+    BackendCapability(
         # Antigravity is Google's successor to the Gemini CLI (the ``agy``
         # binary). Gemini CLI stops serving the Pro/Ultra/free consumer tiers
         # on 2026-06-18 and migrates those users to Antigravity. Runtime-only:

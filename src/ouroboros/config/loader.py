@@ -1539,6 +1539,18 @@ def get_gemini_cli_path() -> str | None:
     return None
 
 
+def get_devin_cli_path() -> str | None:
+    """Return a configured Devin executable, falling back to PATH discovery."""
+    path = os.environ.get("OUROBOROS_DEVIN_CLI_PATH", "").strip()
+    if path and (resolved := shutil.which(str(Path(path).expanduser()))):
+        return resolved
+    try:
+        configured = load_config().orchestrator.devin_cli_path
+    except ConfigError:
+        return None
+    return shutil.which(str(Path(configured).expanduser())) if configured else None
+
+
 def get_antigravity_cli_path() -> str | None:
     """Get the Antigravity CLI path (``agy``) from environment or config.
 

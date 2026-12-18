@@ -106,6 +106,11 @@ _FACTORY_SPECS: tuple[BackendFactorySpec, ...] = (
         agent_runtime_factory="_create_gjc_runtime",
     ),
     BackendFactorySpec(
+        name="devin",
+        runtime_backend="devin",
+        agent_runtime_factory="_create_devin_runtime",
+    ),
+    BackendFactorySpec(
         name="antigravity",
         runtime_backend="antigravity",
         agent_runtime_factory="_create_antigravity_runtime",

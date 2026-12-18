@@ -126,11 +126,12 @@ def _exit_codes(output: object, *, is_shell: bool) -> list[int]:
 
 
 @dataclass
-class CopilotAcpEventTranslator:
+class AcpEventTranslator:
     """Per-turn correlation and final-answer state; never shared across sessions."""
 
     session_id: str
     empty_tool_marker: str | None = None
+    agent_label: str = "Copilot"
     _tools: dict[str, dict[str, Any]] = field(default_factory=dict)
     _finished_tools: set[str] = field(default_factory=set)
     _answer: list[str] = field(default_factory=list)
@@ -153,7 +154,7 @@ class CopilotAcpEventTranslator:
             return [
                 AgentMessage(
                     type="system",
-                    content=f"Copilot tool permission {'allowed once' if approved else 'denied'}",
+                    content=f"{self.agent_label} tool permission {'allowed once' if approved else 'denied'}",
                     data={
                         **self._base("permission_resolved", frame, params, call),
                         "subtype": "permission_resolved",
@@ -240,7 +241,7 @@ class CopilotAcpEventTranslator:
             return [
                 AgentMessage(
                     type="system",
-                    content=content or "Copilot updated its plan",
+                    content=content or f"{self.agent_label} updated its plan",
                     data={**base, "runtime_event_type": "agent.plan"},
                     resume_handle=handle,
                 )
@@ -371,7 +372,7 @@ class CopilotAcpEventTranslator:
             "stop_reason": stop_reason,
         }
         if not success:
-            data["error_type"] = "CopilotAcpTurnStopped"
+            data["error_type"] = f"{self.agent_label}AcpTurnStopped"
         if self._answer_truncated:
             data["response_truncated"] = True
         if "usage" in result:
@@ -397,9 +398,13 @@ class CopilotAcpEventTranslator:
         text = "".join(self._answer)
         if not text:
             text = (
-                "Copilot ACP task completed." if success else f"Copilot ACP stopped: {stop_reason}"
+                f"{self.agent_label} ACP task completed."
+                if success
+                else f"{self.agent_label} ACP stopped: {stop_reason}"
             )
         return AgentMessage(type="result", content=text, data=data, resume_handle=handle)
 
 
-__all__ = ["CopilotAcpEventTranslator"]
+CopilotAcpEventTranslator = AcpEventTranslator
+
+__all__ = ["AcpEventTranslator", "CopilotAcpEventTranslator"]

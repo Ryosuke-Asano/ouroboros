@@ -68,6 +68,7 @@ _DEFAULT_FIRST_MODEL_BACKENDS = frozenset(
         "pi",
         "omp",
         "gjc",
+        "devin",
         "antigravity",
         "grok",
         "zcode",
@@ -399,6 +400,7 @@ _CLI_PATH_GETTERS: dict[str, str] = {
     # checked env > config > PATH), mirroring runtime construction exactly.
     "omp": "resolve_omp_cli_path",
     "gjc": "get_gjc_cli_path",
+    "devin": "get_devin_cli_path",
     "antigravity": "get_antigravity_cli_path",
     "grok": "get_grok_cli_path",
     "ourocode": "get_ourocode_cli_path",

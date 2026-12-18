@@ -143,6 +143,15 @@ CLIENTS: tuple[ClientSpec, ...] = (
         wiring="Zcode plugin",
     ),
     ClientSpec(
+        id="devin",
+        label="Devin ACP",
+        vendor="Cognition",
+        blurb="Runs execution tasks with a dedicated Devin ACP process.",
+        docs="https://github.com/Ryosuke-Asano/ouroboros/blob/feature/devin-acp/docs/runtime-guides/devin.md",
+        wiring="Runtime only",
+        role="runtime",
+    ),
+    ClientSpec(
         id="antigravity",
         label="Antigravity",
         vendor="Google",
@@ -392,6 +401,7 @@ _DETECTORS: dict[str, Callable[[], Integration]] = {
     ),
     "gjc": _detect_gjc,
     "zcode": _detect_zcode,
+    "devin": _runtime_only,
     "antigravity": _runtime_only,
     "grok": _runtime_only,
 }
@@ -489,7 +499,7 @@ def build_cards() -> list[ClientCard]:
                 label=spec.label,
                 vendor=spec.vendor,
                 blurb=spec.blurb,
-                docs=_DOCS_BASE + spec.docs,
+                docs=spec.docs if spec.docs.startswith("https://") else _DOCS_BASE + spec.docs,
                 wiring=spec.wiring,
                 role=spec.role,
                 setup_note=spec.setup_note,

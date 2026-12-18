@@ -166,6 +166,21 @@ def _create_gemini_runtime(request: _AgentRuntimeRequest) -> AgentRuntime:
     )
 
 
+def _create_devin_runtime(request: _AgentRuntimeRequest) -> AgentRuntime:
+    from ouroboros.config.loader import get_devin_cli_path
+    from ouroboros.orchestrator.devin_acp_runtime import DevinAcpRuntime
+
+    return DevinAcpRuntime(
+        cli_path=request.cli_path or get_devin_cli_path(),
+        cwd=request.cwd,
+        model=request.model,
+        llm_backend=request.llm_backend,
+        permission_mode=request.permission_mode,
+        startup_timeout=request.startup_output_timeout_seconds,
+        idle_timeout=request.stdout_idle_timeout_seconds,
+    )
+
+
 def _create_antigravity_runtime(request: _AgentRuntimeRequest) -> AgentRuntime:
     from ouroboros.config import get_antigravity_cli_path
     from ouroboros.orchestrator.antigravity_cli_runtime import AntigravityCLIRuntime
@@ -311,6 +326,7 @@ _AGENT_RUNTIME_FACTORIES: dict[str, Callable[[_AgentRuntimeRequest], AgentRuntim
     "_create_opencode_runtime": _create_opencode_runtime,
     "_create_hermes_runtime": _create_hermes_runtime,
     "_create_gemini_runtime": _create_gemini_runtime,
+    "_create_devin_runtime": _create_devin_runtime,
     "_create_antigravity_runtime": _create_antigravity_runtime,
     "_create_grok_runtime": _create_grok_runtime,
     "_create_megacode_runtime": _create_megacode_runtime,

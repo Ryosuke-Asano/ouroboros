@@ -425,6 +425,10 @@ def _detect_runtimes() -> dict[str, str | None]:
         "gjc"
     )
 
+    from ouroboros.config.loader import get_devin_cli_path
+
+    runtimes["devin"] = get_devin_cli_path() or shutil.which("devin")
+
     # Antigravity (agy): explicit-path config first, then PATH.
     try:
         from ouroboros.config import get_antigravity_cli_path
@@ -4735,7 +4739,7 @@ def setup(
         typer.Option(
             "--runtime",
             "-r",
-            help="Runtime backend to configure (claude, claude-sdk, claude-cli, codex, opencode, hermes, gemini, goose, kiro, copilot, pi, omp, gjc, antigravity, grok, zcode, megacode, host).",
+            help="Runtime backend to configure (claude, claude-sdk, claude-cli, codex, opencode, hermes, gemini, goose, kiro, copilot, pi, omp, gjc, devin, antigravity, grok, zcode, megacode, host).",
         ),
     ] = None,
     non_interactive: Annotated[
@@ -5024,6 +5028,10 @@ def setup(
             )
             raise typer.Exit(1)
         _setup_goose(goose_path)
+    elif selected == "devin":
+        if not (devin_path := available.get("devin")):
+            raise typer.BadParameter("Install the Devin CLI or set OUROBOROS_DEVIN_CLI_PATH.")
+        _setup_runtime_only_backend("devin", devin_path, "devin_cli_path")
     elif selected in ("antigravity", "agy"):
         antigravity_path = available.get("antigravity")
         if not antigravity_path:
