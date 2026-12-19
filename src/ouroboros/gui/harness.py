@@ -487,6 +487,10 @@ class Harness:
         with self._lock:
             session = self._sessions.get(session_id)
             copy = json.loads(json.dumps(session, default=str)) if session else None
+        return self._result_view(copy)
+
+    def _result_view(self, copy: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Use the same detached snapshot for both HTTP reads and live updates."""
         # Older result cards only captured the launching checkout. Reconstruct
         # their worktree view on read, without rewriting historical chats.
         if copy and copy.get("mode") == "auto":
@@ -804,7 +808,7 @@ class Harness:
                         json.loads(json.dumps(session, default=str)) if version != last else None
                     )
                 last = version
-                yield snapshot
+                yield self._result_view(snapshot)
 
         return gen(), closed.set
 

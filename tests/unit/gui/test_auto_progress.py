@@ -1209,4 +1209,10 @@ def test_auto_result_uses_managed_tree_for_new_and_legacy_chats(
     result.pop("worktree")
     result["files"] = []
     assert (h.get("auto_test") or {})["messages"][-1]["files"] == ["answer.js"]
+    stream, close = h.subscribe("auto_test")
+    try:
+        snapshot = next(stream)
+        assert snapshot and snapshot["messages"][-1]["files"] == ["answer.js"]
+    finally:
+        close()
     assert result["files"] == []
