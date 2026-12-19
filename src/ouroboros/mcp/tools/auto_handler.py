@@ -565,7 +565,9 @@ class AutoHandler:
             lateral_thinker=lateral_thinker,
             # AI answer refiner: concrete goal-specific answers so interview ambiguity
             # converges; its scope rule follows the workspace. None: deterministic.
-            answer_refiner=build_answer_refiner(state.cwd),
+            answer_refiner=build_answer_refiner(
+                state.cwd, runtime=runtime_plan.interview.runtime_backend
+            ),
             # The self-answer reads the repository first (auto/investigator.py).
             investigator=build_repo_investigator(
                 runtime_plan.interview.runtime_backend, runtime_plan.interview.opencode_mode

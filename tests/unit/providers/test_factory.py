@@ -516,12 +516,8 @@ class TestResolveLLMPermissionMode:
             == "bypassPermissions"
         )
 
-    def test_interview_mode_escalates_to_bypass_for_codex(self) -> None:
-        """Interview needs bypassPermissions for Codex — read-only sandbox blocks LLM output."""
-        assert (
-            resolve_llm_permission_mode(backend="codex", use_case="interview")
-            == "bypassPermissions"
-        )
+    def test_interview_mode_keeps_codex_read_only(self) -> None:
+        assert resolve_llm_permission_mode(backend="codex", use_case="interview") == "default"
 
     def test_interview_mode_escalates_to_bypass_for_opencode(self) -> None:
         """Interview needs bypassPermissions for OpenCode — read-only sandbox blocks LLM output."""

@@ -347,6 +347,8 @@ class AutoPipelineResult:
     blocker: str | None = None
     stop_reason_code: str | None = None
     runtime_backend: str | None = None
+    interview_runtime: str | None = None
+    execute_runtime: str | None = None
     opencode_mode: str | None = None
     efficiency_mode: str = "adaptive"
     frugality_assurance: str = "observe"
@@ -1941,6 +1943,8 @@ class AutoPipeline:
             blocker=blocker or state.last_error,
             stop_reason_code=state.last_error_code,
             runtime_backend=state.runtime_backend,
+            interview_runtime=state.interview_runtime,
+            execute_runtime=state.execute_runtime,
             opencode_mode=state.opencode_mode,
             efficiency_mode=state.efficiency_mode,
             frugality_assurance=state.frugality_assurance,

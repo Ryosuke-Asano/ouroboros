@@ -84,3 +84,19 @@ def test_create_rejects_missing_folder(isolated_home: Path) -> None:
 
     with pytest.raises(ValueError):
         harness.Harness().create({"goal": "x", "cwd": str(isolated_home / "nope")})
+
+
+def test_auto_profile_wins_over_implicit_claude_fallback() -> None:
+    from unittest.mock import patch
+
+    from ouroboros.gui.harness import _auto_runtime_override
+
+    with (
+        patch("ouroboros.config.loader.load_config") as load,
+        patch("ouroboros.gui.harness.effective_runtime", return_value="claude-cli"),
+    ):
+        load.return_value.orchestrator.runtime_profile.stages = {"execute": "devin"}
+        assert _auto_runtime_override(None) is None
+        assert _auto_runtime_override("claude-cli") == "claude-cli"
+        load.return_value.orchestrator.runtime_profile = None
+        assert _auto_runtime_override(None) == "claude-cli"

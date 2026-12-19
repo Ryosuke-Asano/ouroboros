@@ -33,7 +33,8 @@ m=req("session/set_mode")
 assert m["params"]=={"sessionId":"a","modeId":"accept-edits"}
 result(m)
 p=req("session/prompt")
-assert p["params"]["prompt"][0]["text"]=="system\\n\\nexample"
+text=p["params"]["prompt"][0]["text"]
+assert text.startswith("system\\n\\nexample") and "Never retry" in text
 send(id=12,method="session/request_permission",params={"sessionId":"a","options":[]})
 assert json.loads(input())["result"]["outcome"]=={"outcome":"cancelled"}
 for sid,kind,value in [("b","agent_message_chunk","wrong"),("a","agent_thought_chunk","private"),("a","agent_message_chunk","done")]:
@@ -118,3 +119,25 @@ async def test_no_automatic_elevation() -> None:
     result = await runtime.execute_task_to_result("example")
     assert result.is_err
     assert "acceptEdits" in result.error.message
+
+
+@pytest.mark.asyncio
+async def test_repeated_denial_stops_turn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    spawn = asyncio.create_subprocess_exec
+    script = (
+        _SERVER.split("send(id=12")[0]
+        + """
+for i in range(3):
+    send(id=i+12,method="session/request_permission",params={"sessionId":"a","options":[]})
+    assert json.loads(input())["result"]["outcome"]=={"outcome":"cancelled"}
+"""
+    )
+
+    async def substitute(*args: str, **kw: Any) -> asyncio.subprocess.Process:
+        return await spawn(sys.executable, "-u", "-c", script, **kw)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", substitute)
+    runtime = DevinAcpRuntime(cli_path=sys.executable, cwd=tmp_path)
+    messages = [m async for m in runtime.execute_task("example", system_prompt="system")]
+    assert messages[-1].is_error and "Repeated ACP" in messages[-1].content
+    assert sum(m.data.get("permission_decision") == "deny" for m in messages) == 2

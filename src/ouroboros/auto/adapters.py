@@ -1375,7 +1375,9 @@ class LLMAnswerRefiner:
         return normalize_answer(result.value.content or "") or None
 
 
-def build_answer_refiner(cwd: str | Path | None = None) -> LLMAnswerRefiner | None:
+def build_answer_refiner(
+    cwd: str | Path | None = None, *, runtime: str | None = None
+) -> LLMAnswerRefiner | None:
     """Best-effort AI answer refiner from the configured interview LLM backend.
 
     ``cwd`` is the auto session's workspace: the refiner uses the greenfield
@@ -1386,10 +1388,15 @@ def build_answer_refiner(cwd: str | Path | None = None) -> LLMAnswerRefiner | No
     the refiner could not be constructed.
     """
     try:
+        from ouroboros.config.loader import get_llm_backend_for_role, get_llm_model_for_role
         from ouroboros.providers import create_llm_adapter
 
+        backend = get_llm_backend_for_role("interview", fallback_runtime_backend=runtime)
         return LLMAnswerRefiner(
-            create_llm_adapter(use_case="interview"),
+            create_llm_adapter(
+                backend=backend, use_case="interview", cwd=str(cwd) if cwd else None
+            ),
+            model=get_llm_model_for_role("interview", backend=backend),
             has_existing_code=workspace_has_existing_code(cwd),
         )
     except Exception:  # noqa: BLE001 - refiner is optional; never block auto on it

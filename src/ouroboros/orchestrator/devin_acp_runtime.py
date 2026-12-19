@@ -154,9 +154,26 @@ class DevinAcpRuntime:
                     for message in translator.translate(frame):
                         yield message
                 composed = f"{system_prompt}\n\n{prompt}" if system_prompt else prompt
+                # This ACP session has no human approval channel. The independent
+                # evaluation job owns mechanical verification, even for test ACs.
+                composed += (
+                    "\n\nExecution policy: Implement with file editing and reading tools. "
+                    "Leave all shell commands, tests, lint and builds to Ouroboros evaluation. "
+                    "Never retry a denied operation. Finish after reading back the edit, "
+                    "report verification as pending, and never claim a test ran."
+                )
+                denials = 0
                 async for frame in client.prompt(composed):
                     for message in translator.translate(frame):
                         yield message
+                    if frame.get("method") == "session/request_permission":
+                        denials += 1
+                        if denials >= 2:
+                            yield _error(
+                                "PermissionDenied",
+                                "Repeated ACP approval requests; stop and defer tests to evaluation.",
+                            )
+                            return
         except AcpClientError as exc:
             # Server error strings can contain raw command output and credentials.
             yield _error(

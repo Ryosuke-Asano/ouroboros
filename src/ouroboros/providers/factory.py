@@ -125,9 +125,10 @@ def resolve_llm_permission_mode(
         raise ValueError(msg)
 
     resolved = resolve_llm_backend(backend)
+    if use_case == "interview" and resolved == "codex":
+        return "default"  # Codex exec can answer from stdin in its read-only sandbox.
     if use_case == "interview" and resolved in (
         "claude_code",
-        "codex",
         "copilot",
         "gemini",
         "goose",

@@ -291,3 +291,15 @@ def test_the_english_fallback_states_the_policy_in_one_sentence() -> None:
     )
     _assert_not_narrowing(text)
     assert set(FALLBACK_ANSWERS) == set(LANGUAGE_NAMES)
+
+
+def test_refinement_uses_interview_backend_and_model(tmp_path: Path) -> None:
+    with (
+        patch("ouroboros.config.loader.get_llm_backend_for_role", return_value="codex") as role,
+        patch("ouroboros.config.loader.get_llm_model_for_role", return_value="example"),
+        patch("ouroboros.providers.create_llm_adapter") as create,
+    ):
+        refiner = build_answer_refiner(tmp_path, runtime="codex")
+        role.assert_called_once_with("interview", fallback_runtime_backend="codex")
+        assert create.call_args.kwargs["backend"] == "codex"
+        assert refiner and refiner.model == "example"

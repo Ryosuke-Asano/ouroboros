@@ -458,6 +458,8 @@ class AutoPipelineState:
     # so state files written before the removal load and round-trip unchanged.
     required_grade: str = "A"
     runtime_backend: str | None = None
+    interview_runtime: str | None = None
+    execute_runtime: str | None = None
     opencode_mode: str | None = None
     skip_run: bool = False
     efficiency_mode: str = "adaptive"
@@ -1474,6 +1476,8 @@ class AutoPipelineState:
                 raise ValueError(msg) from exc
         optional_string_fields = (
             "runtime_backend",
+            "interview_runtime",
+            "execute_runtime",
             "opencode_mode",
             "interview_session_id",
             "seed_id",

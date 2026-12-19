@@ -562,6 +562,8 @@ async def _run_auto(
         fallback_runtime_backend=runtime,
         fallback_opencode_mode=state.opencode_mode or get_opencode_mode(),
     )
+    state.interview_runtime = runtime_plan.interview.runtime_backend
+    state.execute_runtime = runtime_plan.execute.runtime_backend
     runtime = runtime_plan.default.runtime_backend
     raw_default_opencode_mode = runtime_plan.default.opencode_mode
 
@@ -655,7 +657,7 @@ async def _run_auto(
     # goal-specific ones so interview ambiguity actually converges; its scope rule
     # follows the workspace. Best-effort — any construction failure leaves the
     # deterministic answerer untouched.
-    answer_refiner = build_answer_refiner(state.cwd)
+    answer_refiner = build_answer_refiner(state.cwd, runtime=runtime_plan.interview.runtime_backend)
     driver = AutoInterviewDriver(
         HandlerInterviewBackend(interview, cwd=state.cwd),
         store=store,
@@ -735,7 +737,7 @@ async def _run_auto(
                 state=state,
                 store=store,
             )
-            await _follow_run_successors(
+            verified = await _follow_run_successors(
                 result,
                 job_manager=getattr(start_execute, "_job_manager", None),
                 start_evaluate_handler=getattr(start_execute, "start_evaluate_handler", None),
@@ -743,6 +745,14 @@ async def _run_auto(
                 deadline_at=state.deadline_at,
                 fallback_timeout_seconds=float(state.pipeline_timeout_seconds),
             )
+            if verified:
+                from ouroboros.auto.artifact_state import COMPLETE_VERIFIED
+
+                state.run_handoff_status = "completed"
+                store.save(state)
+                result = replace(
+                    result, artifact_state=COMPLETE_VERIFIED, run_handoff_status="completed"
+                )
     finally:
         release_auto_worktree(
             auto_workspace,
@@ -757,7 +767,7 @@ _OPENCODE_RUNTIMES = frozenset({"opencode", "opencode_cli"})
 
 
 def _format_runtime_labels(
-    runtime_backend: str | None, opencode_mode: str | None
+    runtime_backend: str | None, opencode_mode: str | None, *, interview_runtime: str | None = None
 ) -> tuple[str, str]:
     """Return (authoring backend, run backend) labels for status/result output.
 
@@ -782,7 +792,7 @@ def _format_runtime_labels(
     the demoted ``"subprocess"`` value.
     """
     backend_name = runtime_backend or "unspecified"
-    authoring = f"in-process ({backend_name})"
+    authoring = f"in-process ({interview_runtime or backend_name})"
     backend_key = (runtime_backend or "").strip().lower()
     mode_key = (opencode_mode or "").strip().lower()
     if backend_key in _OPENCODE_RUNTIMES and mode_key:
@@ -876,7 +886,11 @@ def _print_status(state: AutoPipelineState) -> None:
     print_info("Auto session status")
     console.print(f"Auto session: [cyan]{state.auto_session_id}[/]")
     console.print(f"Phase: [bold]{state.phase.value}[/]")
-    authoring, run_label = _format_runtime_labels(state.runtime_backend, state.opencode_mode)
+    authoring, run_label = _format_runtime_labels(
+        state.execute_runtime or state.runtime_backend,
+        state.opencode_mode,
+        interview_runtime=state.interview_runtime,
+    )
     console.print(f"Authoring backend: [bold]{authoring}[/]")
     console.print(f"Run backend: [bold]{run_label}[/]")
     invoked_by = state.invoked_by()
@@ -1457,6 +1471,20 @@ async def _await_run_handoff_terminal(
     return _persist_resumable_run_verdict(reconciled, state, store)
 
 
+def _verified_evaluation(result: AutoPipelineResult, snapshot: JobSnapshot) -> bool:
+    """Only a linked formal approval with executed checks verifies a full product."""
+    meta = snapshot.result_meta or {}
+    return (
+        not result.partial_product
+        and result.status == "complete"
+        and bool(result.run_session_id)
+        and snapshot.status == JobStatus.COMPLETED
+        and meta.get("session_id") == result.run_session_id
+        and meta.get("final_approved") is True
+        and meta.get("executed_evidence") is True
+    )
+
+
 async def _follow_run_successors(
     result: AutoPipelineResult,
     *,
@@ -1465,7 +1493,7 @@ async def _follow_run_successors(
     quiet: bool,
     deadline_at: float | None,
     fallback_timeout_seconds: float = DEFAULT_PIPELINE_TIMEOUT_SECONDS,
-) -> None:
+) -> bool | None:
     """Follow the evaluation a finished run job enqueued, and the Ralph it chains.
 
     The run job owns run -> evaluate -> ralph, but in direct CLI mode those jobs
@@ -1520,10 +1548,15 @@ async def _follow_run_successors(
             )
         else:
             await follower
+            manager = getattr(start_evaluate_handler, "_job_manager", None)
+            if manager is not None:
+                with contextlib.suppress(ValueError):
+                    return _verified_evaluation(result, await manager.get_snapshot(evaluate_job_id))
     finally:
         if not follower.done():
             follower.cancel()
         console.quiet = was_quiet
+    return None
 
 
 def _print_detached_guidance(result: AutoPipelineResult) -> None:
@@ -1617,7 +1650,11 @@ def _print_result(
         console.print(
             "Product status: [yellow]not verified complete; Ralph loop is external/pending[/]"
         )
-    authoring, run_label = _format_runtime_labels(result.runtime_backend, result.opencode_mode)
+    authoring, run_label = _format_runtime_labels(
+        result.execute_runtime or result.runtime_backend,
+        result.opencode_mode,
+        interview_runtime=result.interview_runtime,
+    )
     console.print(f"Authoring backend: [bold]{authoring}[/]")
     console.print(f"Run backend: [bold]{run_label}[/]")
     if result.invoked_by != "direct":

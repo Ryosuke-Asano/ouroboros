@@ -313,6 +313,21 @@ def effective_runtime(backend: str | None, *, public: bool = False) -> str | Non
     return backend if public else public_runtime_backend(backend)
 
 
+def _auto_runtime_override(backend: str | None) -> str | None:
+    """A Claude SDK compatibility fallback must not override a staged profile."""
+    if backend is None:
+        from ouroboros.config.loader import load_config
+        from ouroboros.core.errors import ConfigError
+
+        try:
+            profile = load_config().orchestrator.runtime_profile
+        except ConfigError:
+            profile = None
+        if profile and (profile.stages or profile.default):
+            return None
+    return effective_runtime(backend, public=True)
+
+
 def _supports_llm(backend: str) -> bool:
     from ouroboros.backends import get_backend_capability
 
@@ -1303,7 +1318,7 @@ class Harness:
         progress.parent.mkdir(parents=True, exist_ok=True)
         progress.unlink(missing_ok=True)
         # One value for the job's ``--runtime`` and for the agent and model the chat names.
-        runtime = effective_runtime(session.get("backend"), public=True)
+        runtime = _auto_runtime_override(session.get("backend"))
         job = self._jobs.start(
             kind="auto",
             title=session.get("title", "auto"),

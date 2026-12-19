@@ -1180,9 +1180,19 @@ async def test_finished_run_follows_its_evaluation_and_ralph(monkeypatch) -> Non
         calls.append((job_id, job_manager, event_store, retry, ralph_may_follow))
 
     monkeypatch.setattr(run_successors, "_follow_chain", _follow)
-    evaluate = SimpleNamespace(_job_manager="eval-manager", _event_store="eval-store")
+    manager = _SnapshotManager(
+        SimpleNamespace(
+            status=JobStatus.COMPLETED,
+            result_meta={
+                "session_id": "orch_wait",
+                "final_approved": True,
+                "executed_evidence": True,
+            },
+        )
+    )
+    evaluate = SimpleNamespace(_job_manager=manager, _event_store="eval-store")
 
-    await auto_command._follow_run_successors(
+    verified = await auto_command._follow_run_successors(
         _handoff_only_result("job_run"),
         job_manager=_SnapshotManager(_finished_run_snapshot(chained_evaluate_job_id="job_e")),
         start_evaluate_handler=evaluate,
@@ -1190,7 +1200,8 @@ async def test_finished_run_follows_its_evaluation_and_ralph(monkeypatch) -> Non
         deadline_at=None,
     )
 
-    assert calls == [("job_e", "eval-manager", "eval-store", "ooo evaluate orch_wait", True)]
+    assert verified is True
+    assert calls == [("job_e", manager, "eval-store", "ooo evaluate orch_wait", True)]
 
 
 @pytest.mark.asyncio
@@ -1282,3 +1293,25 @@ async def test_following_stops_at_the_pipeline_deadline(tmp_path, monkeypatch, c
     finally:
         await _cancel_manager_tasks(manager)
         await store.close()
+
+
+def test_approval_requires_executed_evidence_for_same_full_run() -> None:
+    from dataclasses import replace
+    from unittest.mock import Mock
+
+    result = _handoff_only_result("job_a")
+    meta = {"session_id": "orch_wait", "final_approved": True, "executed_evidence": True}
+    job = Mock(status=JobStatus.COMPLETED, result_meta=meta)
+    assert auto_command._verified_evaluation(result, job)
+    assert not auto_command._verified_evaluation(replace(result, partial_product=True), job)
+    for key, value in (
+        ("final_approved", False),
+        ("session_id", "other"),
+        ("executed_evidence", False),
+    ):
+        job.result_meta = {**meta, key: value}
+        assert not auto_command._verified_evaluation(result, job)
+    assert auto_command._format_runtime_labels("devin", None, interview_runtime="codex") == (
+        "in-process (codex)",
+        "devin",
+    )
