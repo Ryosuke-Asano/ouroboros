@@ -223,6 +223,36 @@ def split_changes(paths: list[str]) -> FolderChanges:
     )
 
 
+def worktree_changes(cwd: str, path: str, branch: str) -> FolderChanges | None:
+    """Only inspect the exact registered worktree and branch of this Auto run."""
+    try:
+        listing = _git(cwd, "worktree", "list", "--porcelain", "-z")
+        if listing.returncode or not Path(path).is_absolute():
+            return None
+        for record in listing.stdout.split("\0\0"):
+            fields = record.split("\0")
+            if (
+                fields[0].startswith("worktree ")
+                and Path(fields[0][9:]).resolve() == Path(path).resolve()
+                and f"branch refs/heads/{branch}" in fields
+            ):
+                break
+        else:
+            return None
+        base = _git(cwd, "rev-parse", "--verify", "HEAD")
+        if base.returncode:
+            return None
+        committed = _git(path, "diff", "--name-only", "-z", f"{base.stdout.strip()}...HEAD", "--")
+        pending = _git(path, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
+        if committed.returncode or pending.returncode:
+            return None
+        paths = set(committed.stdout.split("\0"))
+        paths.update(entry[3:] for entry in pending.stdout.split("\0") if entry)
+        return split_changes(sorted(paths - {""}))
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
+        return None
+
+
 def folder_changes(cwd: str) -> FolderChanges | None:
     """What ``git status`` reports as changed in ``cwd``; ``None`` when git cannot say."""
     if git_state(cwd).kind not in ("ready", "no_commits"):

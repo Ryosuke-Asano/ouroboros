@@ -97,6 +97,7 @@ const BACKEND_NAMES: Record<string, string> = {
   // The Claude Code CLI worker, as `ouroboros auto --runtime` spells it.
   "claude-cli": "Claude Code CLI",
   codex: "Codex CLI",
+  devin: "Devin ACP",
   codex_mcp: "Codex (MCP host)",
   opencode: "OpenCode",
   hermes: "Hermes",

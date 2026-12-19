@@ -193,7 +193,7 @@ function FolderStatus({ probe, mode }: { probe: FolderProbe | null; mode: ChatMo
     tone = "warn";
     text = t("chat.folder.unreadable", { detail: probe.detail ?? "" });
   } else if (mode === "auto") {
-    // Auto works in the folder itself; git only decides whether its changes can be listed.
+    // A git project can also run in a managed worktree.
     tone = repo ? "mute" : "warn";
     text = repo ? t("chat.folder.autoRepo") : t("chat.folder.autoPlain");
   } else if (probe.git === "ready") {
@@ -268,7 +268,11 @@ function NewChat({ defaults }: { defaults: ChatDefaults | undefined }) {
     ...(backend === "litellm" ? (defaults?.providers ?? []).map((item) => item.model_format) : []),
   ];
   const modelHint = askModelHint(backend, chosen?.default_model);
-  const followed = mode === "ask" ? undefined : defaults?.default_runtime;
+  const routes = mode === "auto" && backend === FOLLOW ? defaults?.auto_agents : undefined;
+  const followed = mode === "ask" ? undefined : mode === "auto" ? defaults?.execute_agent : defaults?.default_runtime;
+  const followLabel = followed ? t("chat.new.follow", {
+    agent: mode === "auto" ? [t("stage.execute.label"), backendName(followed)].join(" · ") : backendName(followed),
+  }) : t("chat.new.followPlain");
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -360,13 +364,19 @@ function NewChat({ defaults }: { defaults: ChatDefaults | undefined }) {
             <FolderStatus probe={probe} mode={mode} />
           </Field>
         ) : null}
-        <Field label={mode === "ask" ? t("chat.new.backend") : t("chat.new.agent")} htmlFor={`${ids}-agent`} hint={mode === "ask" ? undefined : t("chat.new.agent.hint")}>
+        <Field label={mode === "ask" ? t("chat.new.backend") : t("chat.new.agent")} htmlFor={`${ids}-agent`} hint={mode === "ask" ? undefined : routes ? (
+          <span className="auto-routes">
+            {(["interview", "execute", "evaluate", "reflect"] as const).map((stage) => (
+              <span key={stage}><span>{t(`stage.${stage}.label`)}</span> <strong>{backendName(routes[stage])}</strong></span>
+            ))}
+          </span>
+        ) : t("chat.new.agent.hint")}>
           <Picker
             id={`${ids}-agent`}
             value={backend}
             onChange={setBackend}
             options={[
-              { value: FOLLOW, label: followed ? t("chat.new.follow", { agent: backendName(followed) }) : t("chat.new.followPlain") },
+              { value: FOLLOW, label: followLabel },
               // An agent that is not installed cannot be picked; the server refuses it too.
               ...pool.map((item) => ({ value: item.id, label: backendName(item.id), hint: item.installed ? undefined : t("models.notInstalled"), disabled: !item.installed })),
             ]}
@@ -585,7 +595,7 @@ function InternalFiles({ files, count }: { files: string[]; count: number }) {
   );
 }
 
-/** What an Auto chat left behind. Auto works in the project folder itself, not a worktree. */
+/** Show the recorded execution checkout alongside the project folder. */
 function AutoResultCard({ message }: { message: ChatMessage }) {
   const { t } = useT();
   const shortPath = useShortPath();
@@ -602,7 +612,9 @@ function AutoResultCard({ message }: { message: ChatMessage }) {
         <Chip tone={outcome.tone}>{t(outcome.key)}</Chip>
       </div>
       {message.outcome === "unverified" ? <p className="section-note">{t("chat.result.unverifiedBody", { status: message.handoff_status ?? "–" })}</p> : null}
-      {message.folder ? (
+      {message.worktree ? (
+        <WorktreeDetails message={message} />
+      ) : message.folder ? (
         <dl className="kv">
           <div>
             <dt>{t("chat.result.folder")}</dt>
@@ -619,7 +631,7 @@ function AutoResultCard({ message }: { message: ChatMessage }) {
           <>
             {count > 0 ? (
               <>
-                <h4>{internalCount > 0 ? t("chat.result.projectFiles", { count }) : t("chat.result.folderFiles", { count })}</h4>
+                <h4>{internalCount > 0 || message.worktree ? t("chat.result.projectFiles", { count }) : t("chat.result.folderFiles", { count })}</h4>
                 <ul className="file-list">
                   {files.map((file) => (
                     <li key={file}>
@@ -633,28 +645,21 @@ function AutoResultCard({ message }: { message: ChatMessage }) {
               <p className="section-note">{t("chat.result.noProjectFiles")}</p>
             )}
             {internalCount > 0 ? <InternalFiles files={internal} count={internalCount} /> : null}
-            <p className="section-note">{t("chat.result.folderNote")}</p>
+            {!message.worktree ? <p className="section-note">{t("chat.result.folderNote")}</p> : null}
           </>
         ) : (
           <p className="section-note">{t("chat.result.noFiles")}</p>
         )
       ) : (
-        <p className="section-note">{t("chat.result.notRepo")}</p>
+        <p className="section-note">{t(message.worktree ? "chat.result.unavailable" : "chat.result.notRepo")}</p>
       )}
     </div>
   );
 }
 
-function ResultCard({ message }: { message: ChatMessage }) {
+function WorktreeDetails({ message }: { message: ChatMessage }) {
   const { t } = useT();
-  const files = message.files ?? [];
-  if (message.source === "auto") return <AutoResultCard message={message} />;
   return (
-    <div className="bubble-card result-card">
-      <div className="seed-head">
-        <GitBranch size={16} aria-hidden />
-        <strong>{t("chat.result.title")}</strong>
-      </div>
       <dl className="kv">
         {message.worktree ? (
           <div>
@@ -683,6 +688,20 @@ function ResultCard({ message }: { message: ChatMessage }) {
           </div>
         ) : null}
       </dl>
+  );
+}
+
+function ResultCard({ message }: { message: ChatMessage }) {
+  const { t } = useT();
+  const files = message.files ?? [];
+  if (message.source === "auto") return <AutoResultCard message={message} />;
+  return (
+    <div className="bubble-card result-card">
+      <div className="seed-head">
+        <GitBranch size={16} aria-hidden />
+        <strong>{t("chat.result.title")}</strong>
+      </div>
+      <WorktreeDetails message={message} />
       <h4>
         {t("chat.result.files", { count: message.file_count ?? files.length })}
         {message.uncommitted ? <Chip tone="warn">{t("chat.result.uncommitted", { count: message.uncommitted })}</Chip> : null}

@@ -365,3 +365,23 @@ def test_folder_changes_is_bounded_but_counts_everything(tmp_path: Path) -> None
     assert changes is not None
     assert len(changes.files) == workspace.MAX_FILES
     assert changes.count == workspace.MAX_FILES + 5
+
+
+def test_auto_worktree_changes_require_exact_checkout_and_branch(tmp_path: Path) -> None:
+    main = _folder(tmp_path)
+    workspace.prepare_git(str(main))
+    linked = tmp_path / "auto space"
+    _git(main, "worktree", "add", "-q", "-b", "ooo/auto_123", str(linked))
+    (main / "unrelated.txt").write_text("original")
+    (linked / "done.js").write_text("a")
+    _git(linked, "add", "done.js")
+    _commit(linked)
+    (linked / "done.js").write_text("b")
+    (linked / "pending.js").write_text("p")
+    (linked / ".ouroboros").mkdir()
+    (linked / ".ouroboros" / "trace").write_text("t")
+    changes = workspace.worktree_changes(str(main), str(linked), "ooo/auto_123")
+    assert changes is not None and changes.files == ("done.js", "pending.js")
+    assert changes.internal == (".ouroboros/trace",)
+    assert workspace.worktree_changes(str(main), str(linked), "ooo/auto_12") is None
+    assert workspace.worktree_changes(str(main), str(main), "ooo/auto_123") is None

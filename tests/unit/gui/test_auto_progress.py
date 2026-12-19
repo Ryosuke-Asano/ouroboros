@@ -1166,3 +1166,47 @@ def test_a_stopped_auto_job_is_interrupted_and_only_a_failure_reports_its_exit(
     assert session["status"] == status
     assert [m.get("key") or m["kind"] for m in session["messages"]] == keys
     assert session["auto"]["outcome"] == ("stopped" if cancelled else "failed")
+
+
+def test_auto_result_uses_managed_tree_for_new_and_legacy_chats(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ouroboros.gui import workspace
+
+    h = harness.Harness()
+    h._auto_store = AutoStore(tmp_path)
+    tree = {
+        "durable_id": SESSION,
+        "repo_root": "/repo",
+        "repo_name": "repo",
+        "original_cwd": "/repo",
+        "effective_cwd": "/linked",
+        "worktree_path": "/linked",
+        "branch": "ooo/" + SESSION,
+        "lock_path": "/lock",
+    }
+    _record(h._auto_store, managed_worktree=tree)
+    monkeypatch.setattr(
+        workspace,
+        "worktree_changes",
+        lambda *_: workspace.split_changes(["answer.js", ".ouroboros/trace"]),
+    )
+    h._sessions["auto_test"] = {
+        "id": "auto_test",
+        "mode": "auto",
+        "cwd": "/repo",
+        "auto": {"auto_session_id": SESSION},
+        "messages": [],
+    }
+    h._finish_auto(
+        "auto_test",
+        {"status": "succeeded", "found": {"handoff_status": "completed"}},
+        cancelled=False,
+    )
+    result = h._sessions["auto_test"]["messages"][-1]
+    assert result["files"] == ["answer.js"] and result["worktree"] == "/linked"
+    assert result["branch"] == "ooo/" + SESSION and result["internal_count"] == 1
+    result.pop("worktree")
+    result["files"] = []
+    assert (h.get("auto_test") or {})["messages"][-1]["files"] == ["answer.js"]
+    assert result["files"] == []

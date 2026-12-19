@@ -455,6 +455,10 @@ class Harness:
             "home": str(Path.home()),
             "default_runtime": settings.effective_default_runtime(),
             "execute_agent": execute_agent,
+            "auto_agents": {
+                name: settings.effective_stage_backend(settings_stage(name))
+                for name in ("interview", "execute", "evaluate", "reflect")
+            },
             "agents": agents,
             "llm": llm,
             "providers": providers,
@@ -482,7 +486,51 @@ class Harness:
     def get(self, session_id: str) -> dict[str, Any] | None:
         with self._lock:
             session = self._sessions.get(session_id)
-            return json.loads(json.dumps(session, default=str)) if session else None
+            copy = json.loads(json.dumps(session, default=str)) if session else None
+        # Older result cards only captured the launching checkout. Reconstruct
+        # their worktree view on read, without rewriting historical chats.
+        if copy and copy.get("mode") == "auto":
+            for message in copy.get("messages", []):
+                if (
+                    message.get("kind") == "result"
+                    and message.get("source") == "auto"
+                    and "worktree" not in message
+                ):
+                    details = self._auto_files(copy, legacy=True)
+                    if details:
+                        message.update(details)
+        return copy
+
+    def _auto_files(self, session: dict[str, Any], *, legacy: bool = False) -> dict[str, Any]:
+        from ouroboros.auto.state import AutoStore
+        from ouroboros.core.worktree import TaskWorkspace
+
+        cwd = str(session.get("cwd") or "")
+        auto_id = (session.get("auto") or {}).get("auto_session_id")
+        tree = None
+        if auto_id and cwd:
+            try:
+                state = (self._auto_store or AutoStore()).load(auto_id)
+                tree = TaskWorkspace.from_progress_dict(state.managed_worktree)
+            except (OSError, ValueError):
+                pass
+        if tree and tree.durable_id == auto_id:
+            changes = workspace.worktree_changes(cwd, tree.worktree_path, tree.branch)
+        elif legacy:
+            return {}
+        else:
+            tree = None
+            changes = workspace.folder_changes(cwd) if cwd else None
+        return {
+            "folder": cwd,
+            "worktree": tree.worktree_path if tree else None,
+            "branch": tree.branch if tree else None,
+            "in_repo": changes is not None,
+            "files": list(changes.files) if changes else [],
+            "file_count": changes.count if changes else 0,
+            "internal_files": list(changes.internal) if changes else [],
+            "internal_count": changes.internal_count if changes else 0,
+        }
 
     def delete(self, session_id: str) -> None:
         with self._lock:
@@ -1486,8 +1534,7 @@ class Harness:
         The execution id and handoff status come from what the job recorded from
         every output line (``snap["found"]``), not from its bounded log.
         """
-        cwd = str((self.get(session_id) or {}).get("cwd") or "")
-        changes = workspace.folder_changes(cwd) if cwd else None
+        files = self._auto_files(self.get(session_id) or {})
         found: dict[str, str] = snap.get("found") or {}
         execution_id = found.get("execution_id")
         handoff = found.get("handoff_status")
@@ -1526,13 +1573,7 @@ class Harness:
                     outcome=outcome,
                     handoff_status=handoff,
                     execution_id=execution_id,
-                    folder=cwd,
-                    in_repo=changes is not None,
-                    files=list(changes.files) if changes else [],
-                    file_count=changes.count if changes else 0,
-                    # Ouroboros state and bytecode: listed apart, still counted.
-                    internal_files=list(changes.internal) if changes else [],
-                    internal_count=changes.internal_count if changes else 0,
+                    **files,
                 )
             )
 

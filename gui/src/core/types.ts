@@ -573,6 +573,7 @@ export interface ChatDefaults {
   home: string;
   default_runtime: string;
   execute_agent: string;
+  auto_agents?: Record<"interview" | "execute" | "evaluate" | "reflect", string>;
   agents: BackendChoice[];
   llm: BackendChoice[];
   providers: { id: string; label: string; model_format: string }[];

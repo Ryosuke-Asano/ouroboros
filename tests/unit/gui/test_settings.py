@@ -206,3 +206,14 @@ def test_an_unknown_backend_has_no_empty_model_default() -> None:
     from ouroboros.gui import harness
 
     assert harness._empty_model_default("nonsense") is None
+
+
+def test_auto_start_shows_stage_agents(monkeypatch: pytest.MonkeyPatch) -> None:
+    from ouroboros.gui import harness, settings
+
+    routes = {"interview": "codex", "execute": "devin", "evaluate": "codex", "reflect": "opencode"}
+    model = settings.SettingsModel({"orchestrator": {"runtime_profile": {"stages": routes}}})
+    monkeypatch.setattr(settings, "SettingsModel", lambda: model)
+    defaults = harness.Harness().defaults()
+    assert defaults["auto_agents"] == routes
+    assert defaults["execute_agent"] == "devin"
