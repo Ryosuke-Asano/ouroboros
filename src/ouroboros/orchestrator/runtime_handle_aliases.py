@@ -16,6 +16,7 @@ RUNTIME_HANDLE_BACKEND_ALIASES: dict[str, str] = {
     "codex": "codex_cli",
     "codex_cli": "codex_cli",
     "codex_mcp": "codex_mcp",
+    "devin": "devin",
     "opencode": "opencode",
     "opencode_cli": "opencode",
     "hermes": "hermes_cli",

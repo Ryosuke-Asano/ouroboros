@@ -70,8 +70,10 @@ class DevinAcpRuntime:
         self.permission_mode = permission_mode
         self.model = model
         self.llm_backend = llm_backend
-        self.startup_timeout = 60.0 if startup_timeout is None else startup_timeout
-        self.idle_timeout = 300.0 if idle_timeout is None else idle_timeout
+        # ExecuteSeedHandler sends zero for no caller-imposed deadline.
+        # The ACP transport always requires finite, positive watchdogs.
+        self.startup_timeout = startup_timeout or 60.0
+        self.idle_timeout = idle_timeout or 300.0
 
     async def execute_task(
         self,

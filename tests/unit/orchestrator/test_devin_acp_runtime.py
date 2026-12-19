@@ -11,7 +11,7 @@ import pytest
 
 from ouroboros.backends import get_backend_capability
 from ouroboros.gui.settings import SettingsModel, StagedForm
-from ouroboros.orchestrator.adapter import DEFAULT_TOOLS
+from ouroboros.orchestrator.adapter import DEFAULT_TOOLS, RuntimeHandle
 from ouroboros.orchestrator.devin_acp_runtime import DevinAcpRuntime
 from ouroboros.orchestrator.runtime_factory import create_agent_runtime
 
@@ -58,6 +58,8 @@ def test_stage_and_factory(tmp_path: Path) -> None:
     assert isinstance(runtime, DevinAcpRuntime)
     assert runtime.llm_backend == "opencode"
     assert not runtime.capabilities.targeted_resume
+    handle = RuntimeHandle(backend=runtime.runtime_backend, cwd=str(tmp_path))
+    assert RuntimeHandle.from_dict(handle.to_dict()) == handle
 
 
 @pytest.mark.asyncio
@@ -73,7 +75,17 @@ async def test_real_stdio_transport(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setenv("OUROBOROS_AGENT_RUNTIME", "devin")
     monkeypatch.setattr(asyncio, "create_subprocess_exec", substitute)
-    runtime = DevinAcpRuntime(cli_path=sys.executable, cwd=tmp_path, model="example")
+    runtime = create_agent_runtime(
+        backend="devin",
+        cli_path=sys.executable,
+        cwd=tmp_path,
+        model="example",
+        permission_mode="acceptEdits",
+        startup_output_timeout_seconds=0,
+        stdout_idle_timeout_seconds=0,
+    )
+    assert isinstance(runtime, DevinAcpRuntime)
+    assert (runtime.startup_timeout, runtime.idle_timeout) == (60, 300)
     result = await runtime.execute_task_to_result(
         "example", tools=list(DEFAULT_TOOLS), system_prompt="system"
     )
