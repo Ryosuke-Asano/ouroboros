@@ -488,6 +488,18 @@ class MechanicalVerifier:
             if check_type == CheckType.COVERAGE and result.passed:
                 coverage_score = result.details.get("coverage_score")
 
+        if (
+            CheckType.BUILD in checks
+            and self.config.build_command == ("npm", "run", "verify:ui")
+            and self.config.working_dir
+            and all(item.passed for item in check_results)
+        ):
+            from ouroboros.evaluation.focused import focused_check
+
+            focused = await focused_check(Path(self.config.working_dir))
+            if focused is not None:
+                check_results.append(focused)
+
         # Determine overall pass/fail
         all_passed = all(c.passed for c in check_results)
 

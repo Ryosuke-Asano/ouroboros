@@ -60,6 +60,8 @@ _TERMINAL_RUN = frozenset({"completed", "failed", "cancelled"})
 # run cannot push them out of the job's bounded log.
 _AUTO_WATCH = {
     "execution_id": re.compile(r"\b(exec_[A-Za-z0-9_-]{6,})\b"),
+    "approval": re.compile(r"^\s*Final Approval:\s*(APPROVED|REJECTED|NOT APPROVED)\b"),
+    "artifact": re.compile(r"^\s*Artifact state:\s*(\S+)"),
     "handoff_status": re.compile(r"^\s*Run handoff status:\s*(\S+)\s*$"),
 }
 
@@ -494,7 +496,26 @@ class Harness:
         # Older result cards only captured the launching checkout. Reconstruct
         # their worktree view on read, without rewriting historical chats.
         if copy and copy.get("mode") == "auto":
-            for message in copy.get("messages", []):
+            messages = copy.get("messages", [])
+            view = copy.get("auto") or {}
+            if view.get("outcome") == "completed":
+                markers = {}
+                for entry in messages:
+                    if entry.get("kind") == "log":
+                        for line in entry.get("lines", []):
+                            for name in ("approval", "artifact"):
+                                if match := _AUTO_WATCH[name].match(line):
+                                    markers[name] = match[1]
+                outcome = _auto_outcome("succeeded", False, "completed", markers)
+                if outcome != "completed":
+                    view["outcome"] = outcome
+                    if outcome == "failed":
+                        copy["status"] = "failed"
+                    messages[:] = [m for m in messages if m.get("key") != "auto_finished"]
+                    for item in messages:
+                        if item.get("kind") == "result" and item.get("source") == "auto":
+                            item["outcome"] = outcome
+            for message in messages:
                 if (
                     message.get("kind") == "result"
                     and message.get("source") == "auto"
@@ -1544,13 +1565,16 @@ class Harness:
         handoff = found.get("handoff_status")
 
         def finish(s: dict[str, Any]) -> None:
-            ok = snap["status"] == "succeeded"
+            outcome = _auto_outcome(snap["status"], cancelled, handoff, found)
+            ok = snap["status"] == "succeeded" and outcome != "failed"
             # Stopped on request is not a failure: the stop note already says why.
             s["status"] = "done" if ok else "interrupted" if cancelled else "failed"
             if ok:
                 s["messages"].append(
                     _msg("assistant", "note", "ouroboros auto finished.", key="auto_finished")
                 )
+            elif not cancelled and found.get("approval") == "REJECTED":
+                s["messages"].append(_msg("assistant", "error", "Final Approval: REJECTED"))
             elif not cancelled:
                 code = snap["exit_code"]
                 s["messages"].append(
@@ -1564,7 +1588,6 @@ class Harness:
                 )
             if execution_id:
                 s["execution_id"] = execution_id
-            outcome = _auto_outcome(snap["status"], cancelled, handoff)
             view = s.get("auto")
             if isinstance(view, dict):
                 view["outcome"] = outcome
@@ -1916,12 +1939,22 @@ def _empty_model_default(backend: str) -> str | None:
     return model or None
 
 
-def _auto_outcome(status: str, cancelled: bool, handoff: str | None) -> str:
+def _auto_outcome(
+    status: str, cancelled: bool, handoff: str | None, markers: dict[str, str] | None = None
+) -> str:
     """How an Auto job ended: ``completed`` only when its run reported completion."""
     if cancelled:
         return "stopped"
     if status != "succeeded":
         return "failed"
+    if markers:
+        if markers.get("approval") == "REJECTED":
+            return "failed"
+        if (
+            markers.get("approval") == "NOT APPROVED"
+            or markers.get("artifact", "complete_verified") != "complete_verified"
+        ):
+            return "unverified"
     return "completed" if handoff == "completed" else "unverified"
 
 

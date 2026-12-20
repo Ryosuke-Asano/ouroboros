@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import subprocess
 
 from ouroboros.config.models import get_config_dir
 from ouroboros.evaluation.models import ArtifactBundle, FileArtifact
@@ -118,6 +119,11 @@ _SKIP_EXTENSIONS: frozenset[str] = frozenset(
 # Directories to skip during directory scan fallback.
 _SKIP_DIRS: frozenset[str] = frozenset(
     {
+        "_dist",
+        ".ouroboros",
+        "out",
+        "generated",
+        ".vite",
         "node_modules",
         ".git",
         "__pycache__",
@@ -209,6 +215,75 @@ def _is_sensitive_file(fname: str) -> bool:
     return lowered.startswith(".env.")
 
 
+def eligible(root: Path, path: Path) -> bool:
+    try:
+        rel = path.relative_to(root)
+        return (
+            not any(
+                p in _SKIP_DIRS or p.startswith(".") or _is_sensitive_file(p)
+                for p in rel.parts[:-1]
+            )
+            and ".." not in rel.parts
+            and not _is_sensitive_file(path.name)
+            and not path.name.lower().endswith(tuple(_SKIP_EXTENSIONS))
+            and path.resolve() == path
+            and (not path.exists() or (path.is_file() and path.stat().st_size <= MAX_FILE_SIZE))
+        )
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def git_changes(root: Path) -> tuple[list[Path], str]:
+    """HEAD to working tree, including index, deletions and untracked source."""
+    root = root.resolve()
+    if not (root / ".git").exists():
+        return [], ""
+
+    def git(*args: str) -> str:
+        return subprocess.check_output(
+            ["git", "--no-pager", "--literal-pathspecs", *args],
+            cwd=root,
+            timeout=10,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8", "replace")
+
+    try:
+        names = git(
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "--name-only",
+            "-z",
+            "HEAD",
+            "--",
+        )
+        added = git("ls-files", "--others", "--exclude-standard", "-z")
+        tracked = [
+            root / name for name in names.split("\0") if name and eligible(root, root / name)
+        ]
+        new = [root / name for name in added.split("\0") if name and eligible(root, root / name)]
+        paths = tracked + new
+        if not paths:
+            return [], ""
+        diff = "".join(f"Untracked source: {p.relative_to(root)}\n" for p in new)
+        if tracked:
+            diff += git(
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-renames",
+                "HEAD",
+                "--",
+                *(str(p.relative_to(root)) for p in tracked[:128]),
+            )
+        if len(tracked) > 128 or len(diff) > 40000:
+            diff = diff[:40000] + "\n[TRUNCATED]"
+        return paths, diff
+    except (OSError, subprocess.SubprocessError):
+        return [], ""
+
+
 class ArtifactCollector:
     """Collects file artifacts from execution output.
 
@@ -235,10 +310,18 @@ class ArtifactCollector:
             return ArtifactBundle(text_summary=execution_output)
 
         file_paths = self._extract_file_paths(execution_output, project_dir)
+        root = Path(project_dir).resolve()
+        changed, diff = git_changes(root)
+        file_paths = list(
+            dict.fromkeys(
+                [str(p) for p in changed if p.is_file()]
+                + [p for p in file_paths if eligible(root, Path(p))]
+            )
+        )
         scan_complete = True
         scan_error: str | None = None
         used_fallback_scan = not file_paths
-        if not file_paths:
+        if not file_paths and not diff:
             # Fallback: scan project_dir for source files when the artifact
             # text doesn't contain recognizable file path patterns (e.g.
             # prose summaries from orchestrator execution).
@@ -247,8 +330,19 @@ class ArtifactCollector:
         artifacts: list[FileArtifact] = []
         total_chars = 0
 
+        if diff:
+            artifacts.append(
+                FileArtifact(
+                    file_path="Git diff (HEAD to working tree)",
+                    content=diff,
+                    truncated=diff.endswith("[TRUNCATED]"),
+                )
+            )
+            total_chars += len(diff)
         for path in file_paths:
             content = self._read_file(path)
+            if content is not None and "\x00" in content:
+                continue
             if content is None:
                 if used_fallback_scan:
                     scan_complete = False
@@ -392,7 +486,11 @@ class ArtifactCollector:
                         continue
                     fname = entry.name
                     ext = os.path.splitext(fname)[1].lower()
-                    if ext in _SKIP_EXTENSIONS or _is_sensitive_file(fname):
+                    if (
+                        ext in _SKIP_EXTENSIONS
+                        or _is_sensitive_file(fname)
+                        or fname.lower().endswith(tuple(_SKIP_EXTENSIONS))
+                    ):
                         continue
                     if os.path.getsize(full) > MAX_FILE_SIZE:
                         continue

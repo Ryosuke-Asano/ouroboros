@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+import time
 from typing import Any
 
 from pydantic import ValidationError as PydanticValidationError
@@ -249,10 +250,10 @@ async def run_evaluation_job(
 ) -> MCPToolResult:
     """Run formal evaluation and, when it does not approve, enqueue Ralph.
 
-    Any ``final_approved=False`` result chains, including an unverified one
-    (no executed evidence), so its advisory review seeds the next generation.
+    Missing evidence gets one fresh verification pass, never a blind rewrite.
     """
 
+    started_at = time.monotonic()
     evaluation_arguments = (
         {**arguments, "_force_in_process": True} if force_in_process else arguments
     )
@@ -290,6 +291,36 @@ async def run_evaluation_job(
         )
     if result.is_err:
         raise job_work_error(result.error)
+    if auto_evolve and result.value.meta.get("evidence_missing") is True:
+        from ouroboros.mcp.tools.evaluate_ralph_chain import append_result_text
+
+        remaining = (
+            deadline_seconds - (time.monotonic() - started_at) if deadline_seconds > 0 else 300
+        )
+        retry_note = "Additional verification: time budget exhausted"
+        if remaining > 1:
+            try:
+                retry_result = await asyncio.wait_for(
+                    evaluate_handler.handle(evaluation_arguments, emit_terminal_telemetry=False),
+                    timeout=remaining,
+                )
+                if retry_result.is_ok:
+                    result = retry_result
+                    retry_note = "Additional verification: refreshed source and reran checks once"
+                else:
+                    retry_note = "Additional verification: could not obtain evidence"
+            except TimeoutError:
+                retry_note = "Additional verification: timeout"
+        if result.value.meta.get("evidence_missing") is True:
+            return append_result_text(
+                result.value,
+                "\n" + retry_note + "\nAutomatic Ralph: skipped (insufficient evidence).\n",
+                meta={**result.value.meta, "chained_ralph_skipped": "insufficient_evidence"},
+            )
+        if result.value.meta.get("final_approved") is True:
+            return append_result_text(
+                result.value, "\n" + retry_note + "\n", meta=result.value.meta
+            )
     if auto_evolve and result.value.meta.get("final_approved") is False:
         return await enqueue_chained_ralph(
             result.value,

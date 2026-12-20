@@ -30,7 +30,6 @@ from ouroboros.evaluation.models import (
     MechanicalDisposition,
     MechanicalResult,
     aggregate_acceptance_state,
-    derive_acceptance_state,
 )
 from ouroboros.mcp.errors import MCPAuthError, MCPServerError, MCPTimeoutError, MCPToolError
 from ouroboros.mcp.job_manager import JobLinks, JobManager
@@ -95,7 +94,7 @@ log = structlog.get_logger(__name__)
 _ACCEPTANCE_LABELS: dict[AcceptanceState, str] = {
     AcceptanceState.APPROVED: "APPROVED",
     AcceptanceState.REJECTED: "REJECTED",
-    AcceptanceState.UNVERIFIED: "NOT APPROVED (unverified: no executed verification evidence)",
+    AcceptanceState.UNVERIFIED: "NOT APPROVED (unverified: insufficient verification evidence)",
 }
 
 
@@ -938,6 +937,7 @@ class EvaluateHandler:
             meta = {
                 "session_id": session_id,
                 "final_approved": eval_result.final_approved,
+                "evidence_missing": eval_result.evidence_missing,
                 "acceptance_state": eval_result.acceptance_state.value,
                 "executed_evidence": eval_result.has_executed_evidence,
                 "failure_reason": eval_result.failure_reason,
@@ -1218,13 +1218,10 @@ class EvaluateHandler:
         meta = {
             "session_id": session_id,
             "final_approved": checklist.all_passed,
+            "evidence_missing": any(r.evidence_missing for r in eval_results)
+            and all(r.final_approved or r.evidence_missing for r in eval_results),
             "acceptance_state": aggregate_acceptance_state(
-                [
-                    derive_acceptance_state(
-                        final_approved=r.final_approved, stage1_result=r.stage1_result
-                    )
-                    for r in eval_results
-                ]
+                [r.acceptance_state for r in eval_results]
             ).value,
             "executed_evidence": bool(run_stage1 and run_stage1.has_executed_evidence),
             "highest_stage": highest_stage,

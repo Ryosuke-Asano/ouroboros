@@ -745,6 +745,12 @@ async def _run_auto(
                 deadline_at=state.deadline_at,
                 fallback_timeout_seconds=float(state.pipeline_timeout_seconds),
             )
+            if verified is False:
+                from ouroboros.auto.artifact_state import COMPLETE_UNVERIFIED
+
+                result = replace(
+                    result, artifact_state=COMPLETE_UNVERIFIED, run_handoff_status="unverified"
+                )
             if verified:
                 from ouroboros.auto.artifact_state import COMPLETE_VERIFIED
 

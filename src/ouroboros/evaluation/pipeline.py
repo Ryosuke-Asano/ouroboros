@@ -312,7 +312,9 @@ class EvaluationPipeline:
             final_approved=final_approved,
             highest_stage=highest_stage,
             failure_reason=failure_reason,
-            acceptance_state=derive_acceptance_state(
+            acceptance_state="unverified"
+            if stage2_result and stage2_result.evidence_missing
+            else derive_acceptance_state(
                 final_approved=final_approved,
                 stage1_result=stage1_result,
             ).value,

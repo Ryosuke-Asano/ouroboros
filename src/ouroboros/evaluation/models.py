@@ -252,6 +252,7 @@ class SemanticResult:
     reward_hacking_risk: float = 0.0
     questions_used: tuple[str, ...] = ()
     evidence: tuple[str, ...] = ()
+    evidence_missing: bool = False
 
     def __post_init__(self) -> None:
         """Validate score ranges."""
@@ -507,8 +508,18 @@ class EvaluationResult:
         return self.stage1_result is not None and self.stage1_result.has_executed_evidence
 
     @property
+    def evidence_missing(self) -> bool:
+        if self.final_approved or (self.stage1_result and self.stage1_result.executed_failures):
+            return False
+        return not self.has_executed_evidence or bool(
+            self.stage2_result and self.stage2_result.evidence_missing
+        )
+
+    @property
     def acceptance_state(self) -> AcceptanceState:
         """Return whether this result is approved, rejected, or unverified."""
+        if self.evidence_missing:
+            return AcceptanceState.UNVERIFIED
         return derive_acceptance_state(
             final_approved=self.final_approved,
             stage1_result=self.stage1_result,
@@ -540,6 +551,8 @@ def model_review_withhold_reason(
     """
     if stage3_result is not None and not stage3_result.approved:
         return f"Stage 3 failed: Consensus not reached ({stage3_result.majority_ratio:.0%})"
+    if stage2_result is not None and stage2_result.evidence_missing:
+        return "Stage 2 unverified: missing evidence; additional verification required"
     if stage2_result is not None and not stage2_result.ac_compliance:
         return (
             "Stage 2 failed: AC non-compliance "
